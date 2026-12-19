@@ -93,9 +93,14 @@ echo OK: Found Node.js and npm.
 echo.
 echo Installing dependencies...
 if exist "package-lock.json" (
-  call npm ci
+  call npm ci --no-audit --no-fund
+  if errorlevel 1 (
+    echo.
+    echo NOTE: npm ci reported a lockfile mismatch. Falling back to npm install...
+    call npm install --no-audit --no-fund
+  )
 ) else (
-  call npm install
+  call npm install --no-audit --no-fund
 )
 if errorlevel 1 (
   echo ERROR: npm install failed.
