@@ -1288,7 +1288,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 Write-Host "========================================================"
-Write-Host "  M-VAVE FM-1 TR-6S — SDK Setup & .fwsc Firmware Builder"
+Write-Host "  M-VAVE FM-1 TR-6S - SDK Setup & .fwsc Firmware Builder"
 Write-Host "========================================================"
 Write-Host ""
 
@@ -1388,7 +1388,7 @@ SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 SDK_ROOT="\${FM1_OPEN_DIR:-$SCRIPT_DIR/../fm1_open}"
 
 echo "========================================================"
-echo "  M-VAVE FM-1 TR-6S — SDK Setup (macOS / Linux / WSL)"
+echo "  M-VAVE FM-1 TR-6S - SDK Setup (macOS / Linux / WSL)"
 echo "========================================================"
 
 if ! command -v git >/dev/null 2>&1; then
@@ -1424,11 +1424,11 @@ echo "Always back up your factory presets/voices/samples before flashing."
   const installBat = `@echo off
 setlocal
 
-REM M-VAVE FM-1 TR-6S — Windows Launcher for install_firmware.ps1
+REM M-VAVE FM-1 TR-6S - Windows Launcher for install_firmware.ps1
 set "SCRIPT_DIR=%~dp0"
 
 echo ========================================================
-echo   M-VAVE FM-1 TR-6S — .fwsc Firmware Setup (Windows)
+echo   M-VAVE FM-1 TR-6S - .fwsc Firmware Setup (Windows)
 echo ========================================================
 echo.
 
