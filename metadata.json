@@ -1,0 +1,6 @@
+{
+  "name": "FM-1 TR-6S Firmware Studio",
+  "description": "Ontwerp, test en download een TR-6S-geïnspireerde drum- en FM-firmware voor de M-VAVE FM-1 met een volledige browser-simulator, Web Audio-engine en Web MIDI-testomgeving.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
