@@ -7,7 +7,7 @@ import {
 
 export interface GeneratedFirmwareFile {
   path: string;
-  language: 'c' | 'make' | 'markdown' | 'shell' | 'batch';
+  language: 'c' | 'make' | 'markdown' | 'shell' | 'batch' | 'powershell';
   description: string;
   content: string;
 }
@@ -1267,44 +1267,129 @@ void app_handle_midi_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
 }
 `;
 
-  const makefile = `# Makefile voor M-VAVE FM-1 TR-6S Custom Firmware
-# Vereist: officiële m-vave/fm1_open SDK en JieLi pi32v2 toolchain
+  const installPs1 = `<#
+  M-VAVE FM-1 TR-6S — Official m-vave/fm1_open SDK Setup & Build Script (Windows PowerShell)
 
-TARGET      = fm1_tr6s_${sanitizeCString(config.firmwareVersion).replace(/\./g, '_')}
-CC          = pi32v2-elf-gcc
-OBJCOPY     = pi32v2-elf-objcopy
-FM1_SDK_DIR ?= ../fm1_open/sdk
+  IMPORTANT:
+  - Flashing an unlinked or fabricated binary can brick your FM-1.
+  - Real FM-1 firmware builds require Windows x64 + JieLi Windows toolchain 2.5.3
+    (PI32v2 clang 4.0.1, normally at C:\\JL\\pi32) and produce:
+      build\\dx7\\generated\\FM1_OFFICIAL_OPEN.fwsc
+  - The exported C files in this ZIP (tr6s_fm_engine.c, tr6s_sequencer.c, tr6s_ui.c,
+    app_main.c) contain the standalone TR-6S DSP/sequencer logic with stub callbacks.
+    They are copied into reference\\tr6s\\ so m-vave/fm1_open\\app\\ is never overwritten.
+#>
+param(
+  [string]$Toolchain = $(if ($env:FM1_PI32_TOOLCHAIN) { $env:FM1_PI32_TOOLCHAIN } else { "C:\\JL\\pi32" }),
+  [string]$SdkRoot   = $(if ($env:FM1_OPEN_DIR) { $env:FM1_OPEN_DIR } else { Join-Path $PSScriptRoot "..\\fm1_open" }),
+  [switch]$BuildOfficialSdk
+)
 
-CFLAGS  = -O2 -Wall -Wextra -mcpu=r3 -ffast-math -std=c99 \\
-          -I. -I$(FM1_SDK_DIR)/include
-LDFLAGS = -T$(FM1_SDK_DIR)/linker/ac7911b_app.ld -lm -lfm1_sdk
+$ErrorActionPreference = "Stop"
 
-SRCS = app_main.c tr6s_fm_engine.c tr6s_sequencer.c tr6s_ui.c
-OBJS = $(SRCS:.c=.o)
+Write-Host "========================================================"
+Write-Host "  M-VAVE FM-1 TR-6S — SDK Setup & .fwsc Firmware Builder"
+Write-Host "========================================================"
+Write-Host ""
 
-all: $(TARGET).bin
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  Write-Host "ERROR: git not found. Install Git for Windows from https://git-scm.com/" -ForegroundColor Red
+  exit 1
+}
 
-$(TARGET).elf: $(OBJS)
-\t$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
+if (-not (Test-Path $SdkRoot)) {
+  Write-Host "Cloning official m-vave/fm1_open SDK into: $SdkRoot"
+  git clone https://github.com/m-vave/fm1_open.git $SdkRoot
+} else {
+  Write-Host "OK: Found existing m-vave/fm1_open SDK at: $SdkRoot"
+}
 
-$(TARGET).bin: $(TARGET).elf
-\t$(OBJCOPY) -O binary $< $@
-\t@echo "Gereed: $(TARGET).bin — flash via open.m-vave.com/fm1-workbench"
+$RefDir = Join-Path $SdkRoot "reference\\tr6s"
+New-Item -ItemType Directory -Force -Path $RefDir | Out-Null
+Get-ChildItem -Path $PSScriptRoot -Include *.c,*.h -Recurse:$false | Copy-Item -Destination $RefDir -Force
+Write-Host "OK: Copied TR-6S C source files to: $RefDir"
+Write-Host "    (m-vave/fm1_open\\app\\ was left untouched for safety.)"
+Write-Host ""
 
-clean:
-\trm -f $(OBJS) $(TARGET).elf $(TARGET).bin
+$ClangExe = Join-Path $Toolchain "bin\\clang.exe"
+$NmExe    = Join-Path $Toolchain "bin\\llvm-nm.exe"
+$HasToolchain = (Test-Path $ClangExe) -and (Test-Path $NmExe)
+
+if (-not $HasToolchain) {
+  Write-Host "NOTE: JieLi Windows toolchain 2.5.3 not found at: $Toolchain" -ForegroundColor Yellow
+  Write-Host "1. Download 2.5.3.exe:"
+  Write-Host "   https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe"
+  Write-Host "2. Install it (default path: C:\\JL\\pi32)."
+  Write-Host "   Expected SHA-256 of pi32\\bin\\clang.exe:"
+  Write-Host "   d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce"
+  Write-Host "3. Re-run this script (or pass -Toolchain 'D:\\path\\to\\pi32')."
+  Write-Host ""
+  Write-Host "Next steps after installing the toolchain:"
+  Write-Host "  - Verify toolchain works (builds stock FM1_OFFICIAL_OPEN.fwsc):"
+  Write-Host "      .\\install_firmware.ps1 -BuildOfficialSdk"
+  Write-Host "  - Or run directly inside $SdkRoot:"
+  Write-Host "      .\\sdk\\Build.ps1 -FirmwareOnly -Toolchain '$Toolchain'"
+  exit 0
+}
+
+Write-Host "OK: Found JieLi pi32 toolchain at: $Toolchain"
+Write-Host "    clang.exe  : $ClangExe"
+Write-Host "    llvm-nm.exe: $NmExe"
+Write-Host ""
+
+if (-not $BuildOfficialSdk) {
+  Write-Host "SDK & toolchain are ready."
+  Write-Host ""
+  Write-Host "To verify your build environment by compiling the official FM1_OFFICIAL_OPEN.fwsc:"
+  Write-Host "  .\\install_firmware.ps1 -BuildOfficialSdk"
+  Write-Host ""
+  Write-Host "To build a custom TR-6S .fwsc:"
+  Write-Host "  1. Wire tr6s_fm_engine.c, tr6s_sequencer.c, tr6s_presets.h, and tr6s_ui.c"
+  Write-Host "     into $SdkRoot\\app\\ using the real m-vave/fm1_open callback API"
+  Write-Host "     (sdk\\Build.ps1 checks required SDK symbols with llvm-nm.exe)."
+  Write-Host "  2. Run from \${SdkRoot}:"
+  Write-Host "       .\\sdk\\Build.ps1 -FirmwareOnly -Toolchain '$Toolchain'"
+  Write-Host "  3. Output firmware package:"
+  Write-Host "       build\\dx7\\generated\\FM1_OFFICIAL_OPEN.fwsc"
+  Write-Host "  4. Back up factory presets/firmware (note: newer units may use UC25HQ80 flash),"
+  Write-Host "     then flash in Chrome/Edge at https://open.m-vave.com/fm1-workbench"
+  exit 0
+}
+
+Push-Location $SdkRoot
+try {
+  Write-Host "Building FM1_OFFICIAL_OPEN.fwsc with sdk\\Build.ps1 ..."
+  & (Join-Path $SdkRoot "sdk\\Build.ps1") -FirmwareOnly -Toolchain $Toolchain
+  $Fwsc = Join-Path $SdkRoot "build\\dx7\\generated\\FM1_OFFICIAL_OPEN.fwsc"
+  if (Test-Path $Fwsc) {
+    Write-Host ""
+    Write-Host "SUCCESS: Built firmware package at:" -ForegroundColor Green
+    Write-Host "  $Fwsc"
+    Write-Host ""
+    Write-Host "Safety reminder:"
+    Write-Host "  - Always back up factory projects, voices, and samples first."
+    Write-Host "  - Keep USB-C power connected during the entire update."
+    Write-Host "  - Flash using FM1 Workbench: https://open.m-vave.com/fm1-workbench"
+  } else {
+    Write-Host "Build completed, check build\\dx7\\generated\\ for output files."
+  }
+} finally {
+  Pop-Location
+}
 `;
 
   const installSh = `#!/usr/bin/env bash
 set -euo pipefail
 
-# M-VAVE FM-1 TR-6S Firmware Installer (macOS / Linux / WSL)
+# M-VAVE FM-1 TR-6S — Official m-vave/fm1_open SDK Helper (macOS / Linux / WSL)
+# Note: Real .fwsc firmware builds require Windows x64 + PowerShell + JieLi
+#       Windows toolchain 2.5.3 (C:\\JL\\pi32) using sdk/Build.ps1.
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 SDK_ROOT="\${FM1_OPEN_DIR:-$SCRIPT_DIR/../fm1_open}"
 
-echo "=========================================="
-echo "  M-VAVE FM-1 TR-6S Firmware Builder"
-echo "=========================================="
+echo "========================================================"
+echo "  M-VAVE FM-1 TR-6S — SDK Setup (macOS / Linux / WSL)"
+echo "========================================================"
 
 if ! command -v git >/dev/null 2>&1; then
   echo "ERROR: git not found. Please install git and try again."
@@ -1318,138 +1403,353 @@ else
   echo "OK: Found existing SDK at $SDK_ROOT"
 fi
 
-APP_DIR="$SDK_ROOT/apps/tr6s"
-mkdir -p "$APP_DIR"
-cp -f "$SCRIPT_DIR"/*.c "$SCRIPT_DIR"/*.h "$SCRIPT_DIR"/Makefile "$APP_DIR/"
-echo "OK: Copied source files to $APP_DIR"
-
-if ! command -v pi32v2-elf-gcc >/dev/null 2>&1; then
-  echo ""
-  echo "NOTE: The JieLi compiler 'pi32v2-elf-gcc' is not on your PATH yet."
-  echo "Install the JieLi pi32v2 toolchain and then run:"
-  echo "  make -C \\"$APP_DIR\\" FM1_SDK_DIR=../../sdk"
-  exit 0
-fi
-
-echo "Compiling firmware..."
-make -C "$APP_DIR" FM1_SDK_DIR=../../sdk
+REF_DIR="$SDK_ROOT/reference/tr6s"
+mkdir -p "$REF_DIR"
+cp -f "$SCRIPT_DIR"/*.c "$SCRIPT_DIR"/*.h "$REF_DIR/"
+echo "OK: Copied TR-6S reference C source files to $REF_DIR"
+echo "    (m-vave/fm1_open/app/ was left untouched for safety.)"
 echo ""
-echo "Done! Back up your factory presets first, then flash the .bin via:"
-echo "  https://open.m-vave.com/fm1-workbench"
+echo "IMPORTANT: Building a real FM1_OFFICIAL_OPEN.fwsc firmware image requires"
+echo "Windows x64 + PowerShell + JieLi Windows toolchain 2.5.3 (PI32v2 clang 4.0.1):"
+echo "  https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe"
+echo ""
+echo "On Windows (PowerShell), run:"
+echo "  powershell -ExecutionPolicy Bypass -File .\\install_firmware.ps1"
+echo ""
+echo "Output firmware file: build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc"
+echo "Flasher (Chrome/Edge): https://open.m-vave.com/fm1-workbench"
+echo "Always back up your factory presets/voices/samples before flashing."
 `;
 
   const installBat = `@echo off
 setlocal
 
-REM M-VAVE FM-1 TR-6S Firmware Installer (Windows)
+REM M-VAVE FM-1 TR-6S — Windows Launcher for install_firmware.ps1
 set "SCRIPT_DIR=%~dp0"
-if "%FM1_OPEN_DIR%"=="" (
-  set "SDK_ROOT=%SCRIPT_DIR%..\\fm1_open"
-) else (
-  set "SDK_ROOT=%FM1_OPEN_DIR%"
-)
 
-echo ==========================================
-echo   M-VAVE FM-1 TR-6S Firmware Builder
-echo ==========================================
+echo ========================================================
+echo   M-VAVE FM-1 TR-6S — .fwsc Firmware Setup (Windows)
+echo ========================================================
 echo.
 
-where git >nul 2>&1
+where powershell >nul 2>&1
 if errorlevel 1 (
-  echo ERROR: git not found. Please install Git for Windows from https://git-scm.com/
+  echo ERROR: PowerShell not found.
   pause
   exit /b 1
 )
 
-if not exist "%SDK_ROOT%" (
-  echo Cloning official SDK into "%SDK_ROOT%" ...
-  git clone https://github.com/m-vave/fm1_open.git "%SDK_ROOT%"
-  if errorlevel 1 (
-    echo ERROR: Failed to clone m-vave/fm1_open.
-    pause
-    exit /b 1
-  )
-) else (
-  echo OK: Found existing SDK at "%SDK_ROOT%"
-)
-
-set "APP_DIR=%SDK_ROOT%\\apps\\tr6s"
-if not exist "%APP_DIR%" mkdir "%APP_DIR%"
-copy /Y "%SCRIPT_DIR%*.c" "%APP_DIR%\\" >nul
-copy /Y "%SCRIPT_DIR%*.h" "%APP_DIR%\\" >nul
-copy /Y "%SCRIPT_DIR%Makefile" "%APP_DIR%\\" >nul
-echo OK: Copied source files to "%APP_DIR%"
-
-where pi32v2-elf-gcc >nul 2>&1
-if errorlevel 1 (
-  echo.
-  echo NOTE: The JieLi compiler 'pi32v2-elf-gcc' is not on your PATH yet.
-  echo Install the JieLi pi32v2 toolchain ^(or use WSL^) and then run:
-  echo   make -C "%APP_DIR%" FM1_SDK_DIR=../../sdk
-  pause
-  exit /b 0
-)
-
-where make >nul 2>&1
-if errorlevel 1 (
-  echo NOTE: 'make' was not found. Install make or run ./install_firmware.sh in WSL.
-  pause
-  exit /b 0
-)
-
-echo Compiling firmware...
-make -C "%APP_DIR%" FM1_SDK_DIR=../../sdk
-if errorlevel 1 (
-  echo ERROR: Build failed.
-  pause
-  exit /b 1
-)
-
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%install_firmware.ps1" %*
+set "RC=%ERRORLEVEL%"
 echo.
-echo Done! Back up your factory presets first, then flash the .bin via:
-echo   https://open.m-vave.com/fm1-workbench
 pause
-endlocal
+exit /b %RC%
 `;
 
-  const readme = `# M-VAVE FM-1 — TR-6S Custom Firmware (${safeName} v${sanitizeCString(config.firmwareVersion)})
+  const adapterH = `/**
+ * @file    tr6s_fm1_adapter.h
+ * @brief   Clean-room adapter mapping FM1-TR6S onto the real M-VAVE FM-1
+ *          (WL82 / AC791N) audio block and input matrix contracts used by
+ *          m-vave/fm1_open.
+ *
+ *          This file contains original code only (no GPL/binary SDK code).
+ *          See INTEGRATION.md before linking with m-vave/fm1_open.
+ */
+#ifndef TR6S_FM1_ADAPTER_H
+#define TR6S_FM1_ADAPTER_H
 
-This package contains the complete C source code to turn an **M-VAVE FM-1** (JieLi AC7911B / \`pi32v2\` RISC core with FPU and CS4344 DAC) into a **Roland TR-6S–inspired 6-track drum machine**.
+#include "tr6s_config.h"
+#include "tr6s_fm_engine.h"
+#include "tr6s_sequencer.h"
 
-## Good to Know Before You Start
-A web browser cannot compile a JieLi-signed \`.bin\` firmware image without the official binary SDK (\`libfm1_sdk\`) from \`m-vave/fm1_open\`. This package provides:
-1. Complete, ready-to-compile C source code including your active kit and patterns (\`tr6s_presets.h\`).
-2. Automated build/install scripts for macOS/Linux/WSL and Windows.
+/* Place hot audio-path helpers in RAM when building inside m-vave/fm1_open */
+#ifndef TR6S_DSP_CODE
+#ifdef FM1_DSP_CODE
+#define TR6S_DSP_CODE FM1_DSP_CODE
+#else
+#define TR6S_DSP_CODE
+#endif
+#endif
+
+/* Real M-VAVE FM-1 ALNK0 block & hardware input matrix dimensions */
+#define TR6S_FM1_BLOCK_FRAMES   128U
+#define TR6S_FM1_CHANNELS       2U
+#define TR6S_FM1_BLOCK_WORDS    (TR6S_FM1_BLOCK_FRAMES * TR6S_FM1_CHANNELS)
+#define TR6S_FM1_HW_RATE_HZ     44118U
+#define TR6S_FM1_NBUTTONS       14U
+#define TR6S_FM1_NPIANO_KEYS    27U
+#define TR6S_FM1_NKEYS_TOTAL    (TR6S_FM1_NBUTTONS + TR6S_FM1_NPIANO_KEYS)
+#define TR6S_FM1_NENCODERS      7U
+
+/* Q23 signed integer range matching FM-1 24-bit stereo DAC pipeline */
+#define TR6S_Q23_MAX            8388607
+#define TR6S_Q23_MIN            (-8388608)
+
+typedef struct {
+    tr6s_engine_t    engine;
+    tr6s_sequencer_t seq;
+    uint32_t         prev_buttons;
+    uint32_t         prev_notes;
+    int16_t          scratch_pcm[TR6S_FM1_BLOCK_WORDS];
+} tr6s_fm1_state_t;
+
+void tr6s_fm1_init(tr6s_fm1_state_t *st);
+
+/* Process button/key edge transitions from raw FM-1 matrix bitmasks */
+void tr6s_fm1_poll_buttons(tr6s_fm1_state_t *st, uint32_t button_mask);
+void tr6s_fm1_poll_notes(tr6s_fm1_state_t *st, uint32_t note_mask);
+void tr6s_fm1_poll_encoders(tr6s_fm1_state_t *st, const int16_t enc_deltas[TR6S_FM1_NENCODERS]);
+
+/* Trigger a drum voice from incoming MIDI Note On */
+void tr6s_fm1_midi_note_on(tr6s_fm1_state_t *st, uint8_t channel, uint8_t note, uint8_t velocity);
+
+/* Render one 128-frame stereo block directly into Q23 int32_t samples
+ * (ready to mix into the buffer passed to fm1_output_mix()).
+ * If mix_into_output is true, output is added and saturated to Q23. */
+TR6S_DSP_CODE void tr6s_fm1_render_q23(tr6s_fm1_state_t *st, int32_t *q23_stereo_out,
+                                       uint16_t frames, bool mix_into_output);
+
+#endif /* TR6S_FM1_ADAPTER_H */
+`;
+
+  const adapterC = `/**
+ * @file    tr6s_fm1_adapter.c
+ * @brief   Clean-room audio (Q23) & hardware input adapter for M-VAVE FM-1.
+ */
+#include "tr6s_fm1_adapter.h"
+#include <stddef.h>
+
+extern void tr6s_ui_handle_encoder(tr6s_sequencer_t *seq, tr6s_engine_t *eng,
+                                   fm1_encoder_e enc, int8_t delta);
+extern void tr6s_ui_handle_key(tr6s_sequencer_t *seq, tr6s_engine_t *eng,
+                               uint8_t key_idx, bool down);
+
+/* Map the 14 physical button bits into fm1_button_e order */
+static const fm1_button_e FM1_BTN_MAP[TR6S_FM1_NBUTTONS] = {
+    BTN_FX, BTN_SEL, BTN_ENV, BTN_LFO, BTN_EDIT, BTN_GLO,
+    BTN_HOME, BTN_SAVE, BTN_ARP, BTN_SEQ, BTN_PLAY, BTN_REC,
+    BTN_OCT_MINUS, BTN_OCT_PLUS
+};
+
+/* Map the 7 physical quadrature encoders (0..3 right panel, 4..6 left panel) */
+static const fm1_encoder_e FM1_ENC_MAP[TR6S_FM1_NENCODERS] = {
+    ENC_K1, ENC_K2, ENC_K3, ENC_K4,
+    ENC_SELECT, ENC_PRESETS, ENC_ALGO
+};
+
+static inline int32_t clamp_q23(int32_t x) {
+    if (x > TR6S_Q23_MAX) return TR6S_Q23_MAX;
+    if (x < TR6S_Q23_MIN) return TR6S_Q23_MIN;
+    return x;
+}
+
+static void dispatch_button(tr6s_fm1_state_t *st, fm1_button_e btn, bool pressed) {
+    if (!pressed) return;
+    tr6s_sequencer_t *seq = &st->seq;
+    switch (btn) {
+        case BTN_PLAY:      tr6s_seq_toggle_play(seq); break;
+        case BTN_REC:       seq->motion_rec = !seq->motion_rec; break;
+        case BTN_HOME:      seq->ui_page = 0U; break;
+        case BTN_EDIT:      seq->edit_layer = (seq->ui_page == 1U) ? (uint8_t)(!seq->edit_layer) : seq->edit_layer; seq->ui_page = 1U; break;
+        case BTN_FX:        seq->ui_page = 2U; break;
+        case BTN_ENV:       seq->ui_page = 3U; break;
+        case BTN_LFO:       seq->ui_page = 4U; break;
+        case BTN_SEL:       seq->ui_page = 5U; break;
+        case BTN_ARP:
+            if (seq->ui_page == 6U) {
+                seq->perf_mode = !seq->perf_mode;
+                if (!seq->perf_mode) seq->held_fill_mask = 0U;
+            }
+            seq->ui_page = 6U;
+            break;
+        case BTN_SEQ:       seq->ui_page = 7U; break;
+        case BTN_GLO:       seq->ui_page = 8U; break;
+        case BTN_OCT_MINUS: seq->active_variation = (uint8_t)((seq->active_variation + TR6S_VARIATIONS - 1U) % TR6S_VARIATIONS); break;
+        case BTN_OCT_PLUS:  seq->active_variation = (uint8_t)((seq->active_variation + 1U) % TR6S_VARIATIONS); break;
+        default: break;
+    }
+}
+
+void tr6s_fm1_init(tr6s_fm1_state_t *st) {
+    if (!st) return;
+    tr6s_engine_init(&st->engine);
+    tr6s_seq_init(&st->seq);
+    st->prev_buttons = 0U;
+    st->prev_notes   = 0U;
+}
+
+void tr6s_fm1_poll_buttons(tr6s_fm1_state_t *st, uint32_t button_mask) {
+    if (!st) return;
+    uint32_t changed = button_mask ^ st->prev_buttons;
+    for (uint8_t i = 0; i < TR6S_FM1_NBUTTONS; i++) {
+        uint32_t bit = 1U << i;
+        if ((changed & bit) != 0U) {
+            dispatch_button(st, FM1_BTN_MAP[i], (button_mask & bit) != 0U);
+        }
+    }
+    st->prev_buttons = button_mask;
+}
+
+void tr6s_fm1_poll_notes(tr6s_fm1_state_t *st, uint32_t note_mask) {
+    if (!st) return;
+    uint32_t changed = note_mask ^ st->prev_notes;
+    for (uint8_t k = 0; k < TR6S_FM1_NPIANO_KEYS; k++) {
+        uint32_t bit = 1U << k;
+        if ((changed & bit) != 0U) {
+            tr6s_ui_handle_key(&st->seq, &st->engine, k, (note_mask & bit) != 0U);
+        }
+    }
+    st->prev_notes = note_mask;
+}
+
+void tr6s_fm1_poll_encoders(tr6s_fm1_state_t *st, const int16_t enc_deltas[TR6S_FM1_NENCODERS]) {
+    if (!st || !enc_deltas) return;
+    for (uint8_t i = 0; i < TR6S_FM1_NENCODERS; i++) {
+        int16_t d = enc_deltas[i];
+        if (d != 0) {
+            int8_t clamped = (int8_t)(d > 127 ? 127 : (d < -128 ? -128 : d));
+            tr6s_ui_handle_encoder(&st->seq, &st->engine, FM1_ENC_MAP[i], clamped);
+        }
+    }
+}
+
+void tr6s_fm1_midi_note_on(tr6s_fm1_state_t *st, uint8_t channel, uint8_t note, uint8_t velocity) {
+    if (!st || channel != TR6S_MIDI_CHANNEL || velocity == 0U) return;
+    float vel = (float)velocity / 127.0f;
+    switch (note) {
+        case MIDI_NOTE_BD: tr6s_engine_trigger(&st->engine, TRACK_BD, vel, false, NULL); break;
+        case MIDI_NOTE_SD: tr6s_engine_trigger(&st->engine, TRACK_SD, vel, false, NULL); break;
+        case MIDI_NOTE_LT: tr6s_engine_trigger(&st->engine, TRACK_LT, vel, false, NULL); break;
+        case MIDI_NOTE_HC: tr6s_engine_trigger(&st->engine, TRACK_HC, vel, false, NULL); break;
+        case MIDI_NOTE_CH: tr6s_engine_trigger(&st->engine, TRACK_CH, vel, false, NULL); break;
+        case MIDI_NOTE_OH: tr6s_engine_trigger(&st->engine, TRACK_OH, vel, false, NULL); break;
+        default: break;
+    }
+}
+
+TR6S_DSP_CODE void tr6s_fm1_render_q23(tr6s_fm1_state_t *st, int32_t *q23_stereo_out,
+                                       uint16_t frames, bool mix_into_output) {
+    if (!st || !q23_stereo_out || frames == 0U) return;
+    uint16_t offset = 0U;
+    while (offset < frames) {
+        uint16_t chunk = (uint16_t)(frames - offset);
+        if (chunk > TR6S_FM1_BLOCK_FRAMES) chunk = TR6S_FM1_BLOCK_FRAMES;
+
+        tr6s_seq_tick_samples(&st->seq, &st->engine, chunk);
+        tr6s_seq_tick_perf_fill(&st->seq, &st->engine, chunk);
+        tr6s_engine_render_block(&st->engine, st->scratch_pcm, chunk);
+
+        uint16_t words = (uint16_t)(chunk * TR6S_FM1_CHANNELS);
+        uint16_t base  = (uint16_t)(offset * TR6S_FM1_CHANNELS);
+        for (uint16_t i = 0; i < words; i++) {
+            /* Promote signed 16-bit PCM to Q23 (shift left 7 bits = x128) */
+            int32_t s = ((int32_t)st->scratch_pcm[i]) << 7;
+            q23_stereo_out[base + i] = mix_into_output
+                ? clamp_q23(q23_stereo_out[base + i] + s)
+                : clamp_q23(s);
+        }
+        offset = (uint16_t)(offset + chunk);
+    }
+}
+`;
+
+  const integrationMd = `# Clean-Room Integration Guide: FM1-TR6S → \`m-vave/fm1_open\`
+
+This guide maps the standalone TR-6S C99 modules onto the **verified \`m-vave/fm1_open\` API** (WL82 / AC791N, ALNK0 24-bit stereo, 128-frame Q23 blocks) **without bundling any GPL or proprietary binary SDK files in this repository**.
+
+## 1. Verified Hardware & SDK Contracts
+| Subsystem | \`m-vave/fm1_open\` Contract | TR-6S Adapter Mapping |
+| --- | --- | --- |
+| Audio format | \`FM1_SAMPLE_RATE = 44100\`, \`FM1_BLOCK_FRAMES = 128\`, \`FM1_BLOCK_WORDS = 256\` (Q23 \`int32_t\` stereo) | \`tr6s_fm1_render_q23()\` promotes \`int16_t\` PCM to Q23 and saturates to \`[-8388608, 8388607]\` |
+| Hardware clock | ALNK0 @ \`FM1_AUDIO_HARDWARE_RATE = 44118 Hz\` | Keep logical DSP rate at \`44100 Hz\` (matches \`sdk/include/fm1_block.h\`) |
+| Audio output hook | \`fm1_output_mix(int32_t *output)\` in \`app/audio_output.h\` | Call \`tr6s_fm1_render_q23(&g_tr6s, output, 128, true)\` immediately before \`fm1_output_mix(output)\` |
+| Input matrix | \`FM1_NKEY = 41\` (\`14\` buttons + \`27\` piano keys), \`FM1_NENC = 7\` encoders | Feed raw button/note bitmasks & encoder step deltas into \`tr6s_fm1_poll_*()\` (verify button/encoder index order against \`app/board/fm1_input.h\`) |
+| Master volume | Physical ADC via \`groove_master_update(unsigned adc)\` | Route master gain separately via \`fm1_output_mix()\` or update \`g_tr6s.engine.fx.master_volume\` |
+| Hot DSP code | \`FM1_DSP_CODE\` (\`.volatile_ram_code\`) | \`TR6S_DSP_CODE\` automatically inherits \`FM1_DSP_CODE\` when defined |
+| Version header | \`app/version.h\` (\`FM1_RELEASE_VERSION\`, \`FM1_UPDATE_PRODUCT\`) | Keep compatible \`"V14"\` / \`"FM-1_8xxxxxx"\` format checked by \`sdk/Build.ps1\` |
+
+## 2. How \`sdk/Build.ps1\` Discovers Sources
+- \`sdk/Build.ps1\` compiles every \`.c\` / \`.S\` file under \`app/\` (excluding \`app/synth/\`).
+- Include paths provided by the build are: \`sdk/include\`, \`sdk/include/libc\`, \`app/synth\`, \`sdk/config\`, \`app\`, \`app/board\`.
+- The linker validator checks \`sdk.elf\` with \`llvm-nm.exe\` to confirm all required binary SDK & synth symbols remain linked. **Do not delete \`app/synth/\` or stub out existing SDK symbols.**
+
+## 3. Recommended Integration Steps (Windows x64)
+1. Clone \`m-vave/fm1_open\` **outside** this repo (gitignored by \`.gitignore\`) using \`install_firmware.bat\` / \`install_firmware.ps1\`.
+2. Copy the TR-6S modules from \`reference/tr6s/\` into a subfolder such as \`fm1_open/app/tr6s/\` (excluding standalone \`app_main.c\` if you are keeping \`m-vave/fm1_open\`'s existing control loop).
+3. In your \`m-vave/fm1_open\` control/audio glue:
+   - Call \`tr6s_fm1_init(&g_tr6s);\` once before audio starts.
+   - In the audio render ISR before \`fm1_output_mix(output)\`, call \`tr6s_fm1_render_q23(&g_tr6s, output, FM1_BLOCK_FRAMES, true);\`.
+   - In the panel poll / MIDI router, forward button/note bitmasks, encoder deltas, and GM Drum Note On events (channel 10, notes 36/38/41/39/42/46) to \`tr6s_fm1_poll_*()\` and \`tr6s_fm1_midi_note_on()\`.
+   - Implement the four \`fm1_gfx_*\` drawing helpers in \`tr6s_ui.c\` using the existing LCD framebuffer in \`app/screen.c\` / \`app/board/fm1_lcd_hw.h\`.
+4. Build with:
+   \`\`\`powershell
+   .\\sdk\\Build.ps1 -FirmwareOnly -Toolchain 'C:\\JL\\pi32'
+   \`\`\`
+   Output: \`build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc\`
+
+## 4. License & GitHub Safety
+- **Keep \`m-vave/fm1_open/\` out of Apache-2.0 source repositories** — never commit \`sdk/lib/libfm1_engine.a\`, \`sdk/tools/pack/*\`, or \`app/*.c\` from \`m-vave/fm1_open\`.
+- **If you distribute a compiled \`.fwsc\` firmware package**, \`m-vave/fm1_open\` requires compliance with **\`GPL-3.0-only WITH GPL-3.0-linking-exception\`** and \`THIRD_PARTY.md\` (including publishing a matching source archive URL via \`FM1_SOURCE_URL\`).
+- **Always back up** factory projects, voices, and samples in FM1 Workbench before flashing, and note that newer FM-1 units may ship with \`UC25HQ80\` SPI flash (JEDEC ID \`0xB36014\`).
+`;
+
+  const readme = `# M-VAVE FM-1 — TR-6S Custom Firmware Source (${safeName} v${sanitizeCString(config.firmwareVersion)})
+
+This package contains the standalone **TR-6S–inspired 6-track drum engine and sequencer** written in C99 (plus your active browser kit in \`tr6s_presets.h\`), a clean-room **Q23 / input-matrix adapter** (\`tr6s_fm1_adapter.h / .c\`), an integration guide (\`INTEGRATION.md\`), and setup scripts for the official **[\`m-vave/fm1_open\`](https://github.com/m-vave/fm1_open)** SDK.
+
+## Why There Is No Pre-Built \`.fwsc\` / \`.bin\` Inside This ZIP
+
+A real, flashable M-VAVE FM-1 firmware image (**\`FM1_OFFICIAL_OPEN.fwsc\`**) cannot be compiled inside a web browser or on Linux/macOS:
+
+1. **Proprietary Windows toolchain required** — \`m-vave/fm1_open\` requires **Windows x64**, **PowerShell**, and the **JieLi Windows toolchain 2.5.3** (PI32v2 clang 4.0.1, normally installed at \`C:\\JL\\pi32\`). The build script verifies all 22 toolchain files against \`sdk/manifest.json\`.
+2. **Strict SDK symbol checks** — \`sdk/Build.ps1\` inspects \`sdk.elf\` with \`llvm-nm.exe\` and requires the real \`m-vave/fm1_open\` runtime callbacks and binary SDK tables.
+3. **Callback integration step** — The C files here (\`tr6s_fm_engine.c\`, \`tr6s_sequencer.c\`, \`tr6s_ui.c\`, \`tr6s_fm1_adapter.c\`, \`app_main.c\`) are clean, self-contained C99 modules that must be wired into \`m-vave/fm1_open/app/\` (see \`INTEGRATION.md\`) before compiling a custom TR-6S \`.fwsc\`.
+
+*Never flash a fabricated or unlinked binary to your FM-1 — it can brick the device's SPI flash.*
 
 ## Package Contents
 - \`tr6s_config.h\` — Hardware, audio, MIDI, and button/key configuration
 - \`tr6s_presets.h\` — Your active browser kit and 8 variations exported as C structs
-- \`tr6s_fm_engine.h / .c\` — 6-track TR-606, TR-808, TR-909 & FM-6S drum DSP (6-osc metallic hats, 2x SVF, 3-burst 808 / 4-burst 909 clap, TR-606 dry rim, CH/OH choke, reverb, delay, DJ filter, soft clip)
+- \`tr6s_fm_engine.h / .c\` — 6-track TR-606, TR-808, TR-909 & FM-6S drum DSP (6-osc metallic hats, 2x oversampled SVF, 3-burst 808 / 4-burst 909 clap, TR-606 dry rim, CH/OH choke, reverb, delay, DJ filter, soft clip)
 - \`tr6s_sequencer.h / .c\` — TR-REC 16-step sequencer (variations A–H, Fill, Swing, Probability, polyrhythmic Last Step, Performance Mode, Motion Lock)
-- \`tr6s_ui.c\` — 240×240 TFT display renderer and 27-key silicone keyboard mapping
-- \`app_main.c\` — SDK entry point for \`m-vave/fm1_open\`
-- \`Makefile\` — Build script for \`pi32v2-elf-gcc\`
-- \`install_firmware.sh\` — Automated installer & builder (macOS / Linux / WSL)
-- \`install_firmware.bat\` — Automated installer & builder (Windows)
+- \`tr6s_fm1_adapter.h / .c\` — Clean-room Q23 (\`128\`-frame stereo) audio & \`41\`-key / \`7\`-encoder adapter matching \`m-vave/fm1_open\`
+- \`tr6s_ui.c\` — Reference 240×240 TFT renderer and 27-key silicone keyboard mapping
+- \`app_main.c\` — Reference standalone application entry point & dispatch
+- \`INTEGRATION.md\` — Verified \`m-vave/fm1_open\` integration & license compliance guide
+- \`install_firmware.ps1\` — Windows PowerShell setup & \`sdk/Build.ps1\` helper
+- \`install_firmware.bat\` — Double-click Windows launcher for \`install_firmware.ps1\`
+- \`install_firmware.sh\` — macOS / Linux / WSL SDK clone & reference copy script
 
-## Quick Build & Flash
+## How to Build a Real \`FM1_OFFICIAL_OPEN.fwsc\` (Windows x64)
 
-### Automated (recommended)
-- **macOS / Linux / WSL:** \`chmod +x install_firmware.sh && ./install_firmware.sh\`
-- **Windows:** double-click \`install_firmware.bat\`
-
-### Manual
-1. Clone the official SDK:
-   \`\`\`bash
-   git clone https://github.com/m-vave/fm1_open.git
+1. Install **Git for Windows** and **JieLi Windows toolchain 2.5.3**:
+   - Download: \`https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe\`
+   - Default install folder: \`C:\\JL\\pi32\`
+   - Expected SHA-256 of \`pi32\\bin\\clang.exe\`: \`d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce\`
+2. Double-click **\`install_firmware.bat\`** (or run \`./install_firmware.ps1\` in PowerShell).
+   - Clones or reuses [\`m-vave/fm1_open\`](https://github.com/m-vave/fm1_open).
+   - Copies these TR-6S C files into \`fm1_open\\reference\\tr6s\\\` without overwriting \`fm1_open\\app\\\`.
+   - Verifies \`clang.exe\` and \`llvm-nm.exe\`.
+3. Verify your toolchain by building the official \`.fwsc\`:
+   \`\`\`powershell
+   .\\install_firmware.ps1 -BuildOfficialSdk
    \`\`\`
-2. Copy these files into \`fm1_open/apps/tr6s/\`.
-3. Ensure the JieLi \`pi32v2\` toolchain is on your \`PATH\` and run:
-   \`\`\`bash
-   make FM1_SDK_DIR=../../sdk
+   Or inside \`fm1_open\`:
+   \`\`\`powershell
+   .\\sdk\\Build.ps1 -FirmwareOnly -Toolchain 'C:\\JL\\pi32'
    \`\`\`
-4. Open **FM1 Workbench** in Chrome/Edge (\`https://open.m-vave.com/fm1-workbench\`), connect your FM-1 over **USB-C**, and flash the generated \`.bin\` image.
-   *(Tip: always back up your factory presets first in FM1 Workbench.)*
+   Output file: **\`build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc\`**
+   (For a full distribution build with web updater \`build/official-web/FM1-Official-Open-Source.html\`, set \`$env:FM1_SOURCE_URL\` to your HTTPS source archive and run \`.\\build.bat --web\` then \`.\\build.bat --package\`.)
+4. To run the custom TR-6S engine on hardware, follow \`INTEGRATION.md\` to connect \`tr6s_fm1_adapter.h / .c\` inside \`fm1_open/app/\`, then rebuild with \`sdk\\Build.ps1\`.
+
+## Flashing & Safety Notes
+- **Always back up** your factory projects, voices, and samples in **[FM1 Workbench](https://open.m-vave.com/fm1-workbench)** (Chrome/Edge, USB-C) before updating.
+- Keep USB-C power connected during the entire flash.
+- Some newer FM-1 hardware revisions ship with **\`UC25HQ80\`** SPI flash (JEDEC ID \`0xB36014\`). Make sure you use an up-to-date \`m-vave/fm1_open\` build/workbench release.
+
+## License Note
+- The TR-6S C source and clean-room adapter files in this package contain no GPL or proprietary SDK blobs and are safe to keep in an Apache-2.0 repository.
+- When linked and distributed as a compiled \`.fwsc\` binary with \`m-vave/fm1_open\`, \`m-vave/fm1_open\`'s **GPL-3.0-only WITH GPL-3.0-linking-exception** and \`THIRD_PARTY.md\` terms apply.
 
 ## Hardware Controls (Exact M-VAVE FM-1 Layout)
 ### Left Panel
@@ -1483,11 +1783,14 @@ A web browser cannot compile a JieLi-signed \`.bin\` firmware image without the 
     { path: 'tr6s_fm_engine.c', language: 'c', description: 'TR-606, TR-808, TR-909 & FM-6S drum DSP, 2x SVF hats, choke & master FX', content: engineC },
     { path: 'tr6s_sequencer.h', language: 'c', description: 'Sequencer struct definitions (TR-REC, motion, sub-steps)', content: seqH },
     { path: 'tr6s_sequencer.c', language: 'c', description: 'Sample-accurate TR-6S clock, swing & probability', content: seqC },
-    { path: 'tr6s_ui.c', language: 'c', description: '240×240 TFT display & 27-key mapping', content: uiC },
-    { path: 'app_main.c', language: 'c', description: 'm-vave/fm1_open callback integration', content: appMainC },
-    { path: 'Makefile', language: 'make', description: 'Build script for JieLi pi32v2-elf-gcc toolchain', content: makefile },
-    { path: 'install_firmware.sh', language: 'shell', description: 'Automated firmware builder (macOS / Linux / WSL)', content: installSh },
-    { path: 'install_firmware.bat', language: 'batch', description: 'Automated firmware builder (Windows)', content: installBat },
-    { path: 'README.md', language: 'markdown', description: 'Build and flash instructions (EN)', content: readme },
+    { path: 'tr6s_fm1_adapter.h', language: 'c', description: 'Clean-room m-vave/fm1_open Q23 & input-matrix adapter header', content: adapterH },
+    { path: 'tr6s_fm1_adapter.c', language: 'c', description: 'Clean-room Q23 block bridge & 41-key / 7-encoder dispatcher', content: adapterC },
+    { path: 'tr6s_ui.c', language: 'c', description: 'Reference 240×240 TFT renderer & 27-key mapping', content: uiC },
+    { path: 'app_main.c', language: 'c', description: 'Reference standalone entry point & dispatch', content: appMainC },
+    { path: 'INTEGRATION.md', language: 'markdown', description: 'Verified m-vave/fm1_open integration & license guide (EN)', content: integrationMd },
+    { path: 'install_firmware.ps1', language: 'powershell', description: 'Windows SDK setup & sdk/Build.ps1 (.fwsc) helper', content: installPs1 },
+    { path: 'install_firmware.bat', language: 'batch', description: 'Windows launcher for install_firmware.ps1', content: installBat },
+    { path: 'install_firmware.sh', language: 'shell', description: 'macOS / Linux / WSL SDK setup script', content: installSh },
+    { path: 'README.md', language: 'markdown', description: 'Real m-vave/fm1_open build & .fwsc flash guide (EN)', content: readme },
   ];
 }

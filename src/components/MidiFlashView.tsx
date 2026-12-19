@@ -41,7 +41,7 @@ const CHECKLIST_ITEMS = [
   {
     id: 'build',
     title: 'Firmware gecompileerd met m-vave/fm1_open',
-    desc: 'Bouw het gedownloade ZIP-pakket lokaal met de JieLi pi32v2-elf-gcc toolchain naar een .bin-bestand.',
+    desc: 'Koppel de referentie-C-broncode in fm1_open/app/ en bouw op Windows met JieLi toolchain 2.5.3 (sdk/Build.ps1) naar een .fwsc-bestand.',
   },
 ];
 
@@ -242,7 +242,7 @@ export const MidiFlashView: React.FC<MidiFlashViewProps> = ({
             <p>
               De M-VAVE FM-1 draait op een JieLi <span className="font-mono text-[#ECEEF2]">AC7911B</span> chip en ondersteunt
               officieel custom firmware via de open-source <span className="font-mono text-[#ECEEF2]">m-vave/fm1_open</span> repository.
-              Gebruik Chrome of Edge om je gecompileerde <span className="font-mono text-[#ECEEF2]">.bin</span> veilig over USB-C te flashen.
+              Gebruik Chrome of Edge om je gecompileerde <span className="font-mono text-[#ECEEF2]">.fwsc</span> veilig over USB-C te flashen.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <a

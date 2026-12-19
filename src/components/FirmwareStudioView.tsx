@@ -53,8 +53,9 @@ export const FirmwareStudioView: React.FC<FirmwareStudioViewProps> = ({
             Deze broncode is afgestemd op de echte <span className="font-mono text-[#ECEEF2]">JieLi AC7911B (pi32v2)</span> chip
             en de CS4344 audio-DAC van de FM-1. Jouw actieve browser-kit (<span className="text-[#ECEEF2]">{activePreset.name}</span>)
             en patronen staan live ingebakken in <span className="font-mono text-[#ECEEF2]">tr6s_presets.h</span>.
-            Voor het compileren naar een flashbare <span className="font-mono text-[#ECEEF2]">.bin</span> heb je lokaal de officiële
-            <span className="font-mono text-[#ECEEF2]"> m-vave/fm1_open</span> SDK nodig.
+            Voor het compileren naar een flashbaar <span className="font-mono text-[#ECEEF2]">.fwsc</span>-pakket heb je lokaal Windows x64,
+            de officiële <span className="font-mono text-[#ECEEF2]">m-vave/fm1_open</span> SDK (<span className="font-mono text-[#ECEEF2]">sdk/Build.ps1</span>)
+            en JieLi toolchain 2.5.3 (<span className="font-mono text-[#ECEEF2]">C:\JL\pi32</span>) nodig.
           </p>
         </div>
 

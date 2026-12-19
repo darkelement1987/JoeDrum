@@ -6,3 +6,14 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local FM-1 SDK & firmware artifacts (never commit GPL/binary SDK blobs)
+fm1_open/
+fm1_tr6s/
+*.fwsc
+*.bin
+*.elf
+*.zip
+*.obj
+*.o
+*.a

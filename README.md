@@ -4,7 +4,7 @@ A **Roland TR-6S–inspired 6-track drum machine, browser emulator, and C firmwa
 
 Audition sounds, kits, patterns, and performance fills safely in your browser via Web Audio and Web MIDI, then export the complete **`m-vave/fm1_open`** C source project—including your active kit and patterns—as a `.zip`.
 
-> **Important:** A browser cannot compile a JieLi-signed `.bin` firmware image without the official binary SDK (`libfm1_sdk`) from [`m-vave/fm1_open`](https://github.com/m-vave/fm1_open). This repository and the exported `.zip` therefore ship complete, compile-ready C source code together with automated build/install scripts.
+> **Important:** A browser cannot compile a real M-VAVE FM-1 firmware package (**`FM1_OFFICIAL_OPEN.fwsc`**). Building requires **Windows x64**, **PowerShell**, the **JieLi Windows toolchain 2.5.3** (`C:\JL\pi32`), and the official [`m-vave/fm1_open`](https://github.com/m-vave/fm1_open) SDK (`sdk/Build.ps1`). The exported `.zip` therefore ships clean C99 reference modules plus accurate SDK setup scripts—never a fake binary.
 
 ---
 
@@ -19,7 +19,7 @@ Audition sounds, kits, patterns, and performance fills safely in your browser vi
 - **Dry by default (zero factory FX)** — all factory kits and the audio engine start with `drive`, `reverb`, `delay`, and per-track sends set to `0` and the master filter wide open. Effects only apply when you turn them on yourself or reload a saved session that already has them enabled.
 - **Hands-on Performance Mode (`ARP`)** — enable Performance Mode and hold any of the first 6 black instrument keys (`BD–OH`) to trigger live step fills. While holding, turn **KNOB 1–4** to adjust fill speed/multiplier (`×0.5 / 1/8` up to `×4 / 1/64`), tune, decay, and velocity in real time.
 - **6-track TR-REC sequencer** — 16 steps, 8 variations (`A–H`), `MAIN` + `FILL` layers, sub-steps/ratchets (`1×–4×`), probability, swing, per-track polyrhythmic `Last Step`, Global Accent, and Motion Recording.
-- **Web MIDI & Export** — trigger over USB-MIDI, inspect incoming/outgoing MIDI messages, and download a validated `.zip` containing C source code, `Makefile`, `README.md`, and firmware builder scripts (`install_firmware.sh` / `install_firmware.bat`).
+- **Web MIDI & Export** — trigger over USB-MIDI, inspect incoming/outgoing MIDI messages, and download a validated `.zip` containing C99 reference source code, `README.md`, and `m-vave/fm1_open` SDK setup scripts (`install_firmware.ps1` / `install_firmware.bat` / `install_firmware.sh`).
 
 ---
 
@@ -111,15 +111,25 @@ npm run lint     # Type-check with TypeScript (tsc --noEmit)
 ## Building & Flashing Firmware on a Real M-VAVE FM-1
 
 1. Click **Download Firmware** in the top-right corner of the app and extract the `.zip`.
-2. Make sure the JieLi `pi32v2-elf-gcc` toolchain is installed and available on your `PATH`.
+2. On **Windows x64**, install **Git for Windows** and **JieLi Windows toolchain 2.5.3** (`https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe`, default folder `C:\JL\pi32`).
+   - Expected SHA-256 of `pi32\bin\clang.exe`: `d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce`
 3. Inside the extracted `fm1_tr6s/` folder, run:
-   - **macOS / Linux / WSL:** `chmod +x install_firmware.sh && ./install_firmware.sh`
-   - **Windows:** double-click `install_firmware.bat`
+   - **Windows:** double-click `install_firmware.bat` (or run `.\install_firmware.ps1` in PowerShell)
+   - **macOS / Linux / WSL:** `chmod +x install_firmware.sh && ./install_firmware.sh` (clones `m-vave/fm1_open` and copies reference sources; final `.fwsc` compilation still requires Windows x64 + PowerShell)
 
-   The script clones or reuses [`m-vave/fm1_open`](https://github.com/m-vave/fm1_open), copies the source files into `fm1_open/apps/tr6s/`, and compiles the `.bin` using `make`.
-4. Open **[FM1 Workbench](https://open.m-vave.com/fm1-workbench)** in Chrome or Edge, connect your FM-1 over **USB-C**, and flash the generated `.bin`.
+   The script clones or reuses [`m-vave/fm1_open`](https://github.com/m-vave/fm1_open) and copies the TR-6S C99 reference modules into `fm1_open/reference/tr6s/` without overwriting `fm1_open/app/`.
+4. To verify your toolchain, build the official firmware package:
+   ```powershell
+   .\install_firmware.ps1 -BuildOfficialSdk
+   ```
+   Or inside `fm1_open/`:
+   ```powershell
+   .\sdk\Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'
+   ```
+   Output file: **`build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc`** (for a custom TR-6S build, first port the reference modules in `reference/tr6s/` into `fm1_open/app/` using its real SDK callbacks checked by `llvm-nm.exe`).
+5. Open **[FM1 Workbench](https://open.m-vave.com/fm1-workbench)** in Chrome or Edge, connect your FM-1 over **USB-C**, and flash the `.fwsc` file.
 
-> **Warning:** Always back up your factory presets/firmware in FM1 Workbench before flashing custom firmware.
+> **Warning:** Always back up your factory projects, voices, and samples before updating, and keep USB-C power connected during writes. Some newer FM-1 units ship with `UC25HQ80` SPI flash (JEDEC ID `0xB36014`). Never flash an unverified/fabricated binary.
 
 ---
 
@@ -145,12 +155,17 @@ npm run lint     # Type-check with TypeScript (tsc --noEmit)
     │   ├── FirmwareStudioView.tsx   # C firmware configurator & source browser
     │   └── MidiFlashView.tsx        # Web MIDI monitor & flash guide
     ├── firmware/
-    │   ├── generateFirmware.ts      # Generates C source, Makefile & firmware installers
+    │   ├── generateFirmware.ts      # Generates C99 source & m-vave/fm1_open setup scripts
     │   └── zipBuilder.ts            # Zero-dependency ZIP builder (STORE + CRC32)
     └── utils/
         └── webMidi.ts               # Web MIDI API wrapper
 ```
 
-## License
+## License & GitHub Publishing Safety
 
-Apache-2.0
+This repository is safe to publish publicly on GitHub under **Apache-2.0**:
+- **No secrets or API keys** are committed (`.env*` is gitignored; `.env.example` contains placeholders only).
+- **No third-party GPL source or proprietary SDK binaries** from `m-vave/fm1_open` (such as `libfm1_engine.a`, `cfg_tool.bin`, `uboot.boot`, or `app/*.c`) are included in this repository.
+- **`.gitignore` safeguards** block `fm1_open/`, `fm1_tr6s/`, `*.fwsc`, `*.bin`, `*.elf`, `*.zip`, and compiled object/archive files from being committed accidentally.
+- **Clean-room SDK adapter** — the exported ZIP includes original `tr6s_fm1_adapter.h / .c` and `INTEGRATION.md` files that map onto the documented `m-vave/fm1_open` audio/input contract (`44100 Hz` / `44118 Hz` ALNK0, `128`-frame Q23 stereo blocks, `41` matrix keys, `7` encoders).
+- **If you distribute a compiled `.fwsc` firmware binary** linked with `m-vave/fm1_open`, you must comply with `m-vave/fm1_open`'s **`GPL-3.0-only WITH GPL-3.0-linking-exception`** license and `THIRD_PARTY.md` (including setting `FM1_SOURCE_URL` to a matching source archive).

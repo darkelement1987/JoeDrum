@@ -88,7 +88,7 @@ if "%CHOICE%"=="3" (
     call "!FW_DIR!\install_firmware.bat"
     goto :end
   )
-  echo Please run install_firmware.bat from the extracted firmware ZIP or use WSL.
+  echo Please run install_firmware.bat ^(or install_firmware.ps1 in PowerShell^) from the extracted firmware ZIP.
   pause
   goto :end
 )

@@ -97,22 +97,21 @@ run_firmware_setup() {
     echo "OK: Found existing SDK at $SDK_ROOT"
   fi
 
-  mkdir -p "$SDK_ROOT/apps/tr6s"
-  cp -f "$FW_DIR"/* "$SDK_ROOT/apps/tr6s/"
-  echo "OK: Copied firmware source files to $SDK_ROOT/apps/tr6s/"
-
-  if ! command -v pi32v2-elf-gcc >/dev/null 2>&1; then
-    echo ""
-    echo "NOTE: 'pi32v2-elf-gcc' is not on your PATH yet."
-    echo "Install the JieLi pi32v2 toolchain and then run:"
-    echo "  make -C \"$SDK_ROOT/apps/tr6s\" FM1_SDK_DIR=../../sdk"
-    exit 0
-  fi
-
-  make -C "$SDK_ROOT/apps/tr6s" FM1_SDK_DIR=../../sdk
+  mkdir -p "$SDK_ROOT/reference/tr6s"
+  cp -f "$FW_DIR"/*.c "$FW_DIR"/*.h "$SDK_ROOT/reference/tr6s/"
+  echo "OK: Copied TR-6S reference C source files to $SDK_ROOT/reference/tr6s/"
+  echo "    (m-vave/fm1_open/app/ was left untouched for safety.)"
   echo ""
-  echo "Done! Open https://open.m-vave.com/fm1-workbench in Chrome/Edge"
-  echo "to flash the .bin file (back up your factory presets first)."
+  echo "IMPORTANT: Building a real FM1_OFFICIAL_OPEN.fwsc firmware package requires"
+  echo "Windows x64 + PowerShell + JieLi Windows toolchain 2.5.3 (C:\\JL\\pi32):"
+  echo "  https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe"
+  echo ""
+  echo "Run on Windows (PowerShell):"
+  echo "  ./sdk/Build.ps1 -FirmwareOnly -Toolchain 'C:\\JL\\pi32'"
+  echo ""
+  echo "Output firmware package: build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc"
+  echo "Always back up your factory presets first, then flash via:"
+  echo "  https://open.m-vave.com/fm1-workbench"
 }
 
 print_header
