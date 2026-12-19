@@ -1268,7 +1268,7 @@ void app_handle_midi_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
 `;
 
   const installPs1 = `<#
-  M-VAVE FM-1 TR-6S — Official m-vave/fm1_open SDK Setup & Build Script (Windows PowerShell)
+  M-VAVE FM-1 TR-6S - Official m-vave/fm1_open SDK Setup & Build Script (Windows PowerShell)
 
   IMPORTANT:
   - Flashing an unlinked or fabricated binary can brick your FM-1.
@@ -1306,7 +1306,7 @@ if (-not (Test-Path $SdkRoot)) {
 
 $RefDir = Join-Path $SdkRoot "reference\\tr6s"
 New-Item -ItemType Directory -Force -Path $RefDir | Out-Null
-Get-ChildItem -Path $PSScriptRoot -Include *.c,*.h -Recurse:$false | Copy-Item -Destination $RefDir -Force
+Get-ChildItem -Path (Join-Path $PSScriptRoot "*") -Include *.c,*.h | Copy-Item -Destination $RefDir -Force
 Write-Host "OK: Copied TR-6S C source files to: $RefDir"
 Write-Host "    (m-vave/fm1_open\\app\\ was left untouched for safety.)"
 Write-Host ""
@@ -1327,7 +1327,7 @@ if (-not $HasToolchain) {
   Write-Host "Next steps after installing the toolchain:"
   Write-Host "  - Verify toolchain works (builds stock FM1_OFFICIAL_OPEN.fwsc):"
   Write-Host "      .\\install_firmware.ps1 -BuildOfficialSdk"
-  Write-Host "  - Or run directly inside $SdkRoot:"
+  Write-Host "  - Or run directly inside \${SdkRoot}:"
   Write-Host "      .\\sdk\\Build.ps1 -FirmwareOnly -Toolchain '$Toolchain'"
   exit 0
 }
@@ -1344,7 +1344,7 @@ if (-not $BuildOfficialSdk) {
   Write-Host "  .\\install_firmware.ps1 -BuildOfficialSdk"
   Write-Host ""
   Write-Host "To build a custom TR-6S .fwsc:"
-  Write-Host "  1. Wire tr6s_fm_engine.c, tr6s_sequencer.c, tr6s_presets.h, and tr6s_ui.c"
+  Write-Host "  1. Wire tr6s_fm_engine.c, tr6s_sequencer.c, tr6s_fm1_adapter.c, tr6s_presets.h, and tr6s_ui.c"
   Write-Host "     into $SdkRoot\\app\\ using the real m-vave/fm1_open callback API"
   Write-Host "     (sdk\\Build.ps1 checks required SDK symbols with llvm-nm.exe)."
   Write-Host "  2. Run from \${SdkRoot}:"
