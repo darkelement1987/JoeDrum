@@ -7,7 +7,7 @@ import {
 
 export interface GeneratedFirmwareFile {
   path: string;
-  language: 'c' | 'make' | 'markdown';
+  language: 'c' | 'make' | 'markdown' | 'shell' | 'batch';
   description: string;
   content: string;
 }
@@ -1295,72 +1295,199 @@ clean:
 \trm -f $(OBJS) $(TARGET).elf $(TARGET).bin
 `;
 
+  const installSh = `#!/usr/bin/env bash
+set -euo pipefail
+
+# M-VAVE FM-1 TR-6S Firmware Installer (macOS / Linux / WSL)
+SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+SDK_ROOT="\${FM1_OPEN_DIR:-$SCRIPT_DIR/../fm1_open}"
+
+echo "=========================================="
+echo "  M-VAVE FM-1 TR-6S Firmware Builder"
+echo "=========================================="
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "ERROR: git not found. Please install git and try again."
+  exit 1
+fi
+
+if [ ! -d "$SDK_ROOT" ]; then
+  echo "Cloning official SDK into $SDK_ROOT ..."
+  git clone https://github.com/m-vave/fm1_open.git "$SDK_ROOT"
+else
+  echo "OK: Found existing SDK at $SDK_ROOT"
+fi
+
+APP_DIR="$SDK_ROOT/apps/tr6s"
+mkdir -p "$APP_DIR"
+cp -f "$SCRIPT_DIR"/*.c "$SCRIPT_DIR"/*.h "$SCRIPT_DIR"/Makefile "$APP_DIR/"
+echo "OK: Copied source files to $APP_DIR"
+
+if ! command -v pi32v2-elf-gcc >/dev/null 2>&1; then
+  echo ""
+  echo "NOTE: The JieLi compiler 'pi32v2-elf-gcc' is not on your PATH yet."
+  echo "Install the JieLi pi32v2 toolchain and then run:"
+  echo "  make -C \\"$APP_DIR\\" FM1_SDK_DIR=../../sdk"
+  exit 0
+fi
+
+echo "Compiling firmware..."
+make -C "$APP_DIR" FM1_SDK_DIR=../../sdk
+echo ""
+echo "Done! Back up your factory presets first, then flash the .bin via:"
+echo "  https://open.m-vave.com/fm1-workbench"
+`;
+
+  const installBat = `@echo off
+setlocal
+
+REM M-VAVE FM-1 TR-6S Firmware Installer (Windows)
+set "SCRIPT_DIR=%~dp0"
+if "%FM1_OPEN_DIR%"=="" (
+  set "SDK_ROOT=%SCRIPT_DIR%..\\fm1_open"
+) else (
+  set "SDK_ROOT=%FM1_OPEN_DIR%"
+)
+
+echo ==========================================
+echo   M-VAVE FM-1 TR-6S Firmware Builder
+echo ==========================================
+echo.
+
+where git >nul 2>&1
+if errorlevel 1 (
+  echo ERROR: git not found. Please install Git for Windows from https://git-scm.com/
+  pause
+  exit /b 1
+)
+
+if not exist "%SDK_ROOT%" (
+  echo Cloning official SDK into "%SDK_ROOT%" ...
+  git clone https://github.com/m-vave/fm1_open.git "%SDK_ROOT%"
+  if errorlevel 1 (
+    echo ERROR: Failed to clone m-vave/fm1_open.
+    pause
+    exit /b 1
+  )
+) else (
+  echo OK: Found existing SDK at "%SDK_ROOT%"
+)
+
+set "APP_DIR=%SDK_ROOT%\\apps\\tr6s"
+if not exist "%APP_DIR%" mkdir "%APP_DIR%"
+copy /Y "%SCRIPT_DIR%*.c" "%APP_DIR%\\" >nul
+copy /Y "%SCRIPT_DIR%*.h" "%APP_DIR%\\" >nul
+copy /Y "%SCRIPT_DIR%Makefile" "%APP_DIR%\\" >nul
+echo OK: Copied source files to "%APP_DIR%"
+
+where pi32v2-elf-gcc >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo NOTE: The JieLi compiler 'pi32v2-elf-gcc' is not on your PATH yet.
+  echo Install the JieLi pi32v2 toolchain ^(or use WSL^) and then run:
+  echo   make -C "%APP_DIR%" FM1_SDK_DIR=../../sdk
+  pause
+  exit /b 0
+)
+
+where make >nul 2>&1
+if errorlevel 1 (
+  echo NOTE: 'make' was not found. Install make or run ./install_firmware.sh in WSL.
+  pause
+  exit /b 0
+)
+
+echo Compiling firmware...
+make -C "%APP_DIR%" FM1_SDK_DIR=../../sdk
+if errorlevel 1 (
+  echo ERROR: Build failed.
+  pause
+  exit /b 1
+)
+
+echo.
+echo Done! Back up your factory presets first, then flash the .bin via:
+echo   https://open.m-vave.com/fm1-workbench
+pause
+endlocal
+`;
+
   const readme = `# M-VAVE FM-1 — TR-6S Custom Firmware (${safeName} v${sanitizeCString(config.firmwareVersion)})
 
-Dit pakket bevat de complete C-broncode om van een **M-VAVE FM-1** (JieLi AC7911B / \`pi32v2\` RISC met FPU en CS4344 DAC) een **Roland TR-6S geïnspireerde 6-track FM drum-machine** te maken.
+This package contains the complete C source code to turn an **M-VAVE FM-1** (JieLi AC7911B / \`pi32v2\` RISC core with FPU and CS4344 DAC) into a **Roland TR-6S–inspired 6-track drum machine**.
 
-## Belangrijk om vooraf te weten
-Een browser kan zelf geen door JieLi ondertekende \`.bin\`-firmware compileren zonder de officiële binaire SDK (\`libfm1_sdk\`) uit \`m-vave/fm1_open\`. Daarom krijg je hier:
-1. Een **volledige Web Audio & MIDI browser-emulator** om geluid, workflow en patronen eerst veilig te testen.
-2. De **complete, aanpasbare C-broncode** inclusief jouw eigen kit en patronen (\`tr6s_presets.h\`).
+## Good to Know Before You Start
+A web browser cannot compile a JieLi-signed \`.bin\` firmware image without the official binary SDK (\`libfm1_sdk\`) from \`m-vave/fm1_open\`. This package provides:
+1. Complete, ready-to-compile C source code including your active kit and patterns (\`tr6s_presets.h\`).
+2. Automated build/install scripts for macOS/Linux/WSL and Windows.
 
-## Inhoud van dit pakket
-- \`tr6s_config.h\` — Hardware-, audio-, MIDI- en knop/toetsconfiguratie
-- \`tr6s_presets.h\` — Jouw actieve browser-kit en 8 variaties direct als C-structs
-- \`tr6s_fm_engine.h / .c\` — 6-track TR-606, TR-808, TR-909 & FM-6S drum DSP (6-osc metallic hats, 3-burst 808 / 4-burst 909 clap, TR-606 dry rim, CH/OH choke, reverb, delay, DJ-filter, soft-clip)
-- \`tr6s_sequencer.h / .c\` — TR-REC 16-step sequencer (variaties A–H, Fill, Swing, Probability, polyritmische Last Step, Motion Lock)
-- \`tr6s_ui.c\` — 240×240 TFT display renderer en 27-toets silicone keyboard mapping
-- \`app_main.c\` — SDK entry-point voor \`m-vave/fm1_open\`
-- \`Makefile\` — Buildscript voor \`pi32v2-elf-gcc\`
+## Package Contents
+- \`tr6s_config.h\` — Hardware, audio, MIDI, and button/key configuration
+- \`tr6s_presets.h\` — Your active browser kit and 8 variations exported as C structs
+- \`tr6s_fm_engine.h / .c\` — 6-track TR-606, TR-808, TR-909 & FM-6S drum DSP (6-osc metallic hats, 2x SVF, 3-burst 808 / 4-burst 909 clap, TR-606 dry rim, CH/OH choke, reverb, delay, DJ filter, soft clip)
+- \`tr6s_sequencer.h / .c\` — TR-REC 16-step sequencer (variations A–H, Fill, Swing, Probability, polyrhythmic Last Step, Performance Mode, Motion Lock)
+- \`tr6s_ui.c\` — 240×240 TFT display renderer and 27-key silicone keyboard mapping
+- \`app_main.c\` — SDK entry point for \`m-vave/fm1_open\`
+- \`Makefile\` — Build script for \`pi32v2-elf-gcc\`
+- \`install_firmware.sh\` — Automated installer & builder (macOS / Linux / WSL)
+- \`install_firmware.bat\` — Automated installer & builder (Windows)
 
-## Compileren & Flashen (stappenplan)
-1. Clone de officiële SDK:
+## Quick Build & Flash
+
+### Automated (recommended)
+- **macOS / Linux / WSL:** \`chmod +x install_firmware.sh && ./install_firmware.sh\`
+- **Windows:** double-click \`install_firmware.bat\`
+
+### Manual
+1. Clone the official SDK:
    \`\`\`bash
    git clone https://github.com/m-vave/fm1_open.git
    \`\`\`
-2. Plaats deze bestanden in \`fm1_open/apps/tr6s/\`.
-3. Zorg dat de JieLi \`pi32v2\` toolchain in je \`PATH\` staat en voer uit:
+2. Copy these files into \`fm1_open/apps/tr6s/\`.
+3. Ensure the JieLi \`pi32v2\` toolchain is on your \`PATH\` and run:
    \`\`\`bash
    make FM1_SDK_DIR=../../sdk
    \`\`\`
-4. Open **FM1 Workbench** in Chrome/Edge (\`https://open.m-vave.com/fm1-workbench\`), sluit je FM-1 aan via **USB-C** en laad het gegenereerde \`.bin\`-bestand via Web MIDI / SysEx update.
-   *(Tip: maak altijd eerst een backup van je fabrieks-presets via FM1 Workbench.)*
+4. Open **FM1 Workbench** in Chrome/Edge (\`https://open.m-vave.com/fm1-workbench\`), connect your FM-1 over **USB-C**, and flash the generated \`.bin\` image.
+   *(Tip: always back up your factory presets first in FM1 Workbench.)*
 
-## Fysieke bediening (exacte M-VAVE FM-1 indeling)
-### Linkerpaneel
-- **MASTER**: Uitgangsvolume
-- **SELECT**: Actieve track kiezen (\`BD\`, \`SD\`, \`LT\`, \`HC\`, \`CH\`, \`OH\`)
-- **PRESETS**: Kit-preset wisselen
-- **ALGORITHM**: Drummodel wisselen (\`TR-606\`, \`TR-808\`, \`TR-909\`, \`FM-6S\`)
-- **OCT– / OCT+**: Vorige / volgende variatie (A–H)
+## Hardware Controls (Exact M-VAVE FM-1 Layout)
+### Left Panel
+- **MASTER**: Master output volume
+- **SELECT**: Select active track (\`BD\`, \`SD\`, \`LT\`, \`HC\`, \`CH\`, \`OH\`)
+- **PRESETS**: Switch kit preset
+- **ALGORITHM**: Switch drum model (\`TR-606\`, \`TR-808\`, \`TR-909\`, \`FM-6S\`)
+- **OCT– / OCT+**: Previous / next variation (A–H)
 
-### Rechterpaneel
-- **KNOB 1–4**: Tune, Decay, Color (FM index), Drive (met Motion Recording als \`REC\` aan staat)
-- **Rij 1**: \`FX\` · \`SEL\` · \`ENV\` · \`LFO\` · \`EDIT\` · \`GLO\`
-- **Rij 2**: \`HOME\` · \`SAVE\` · \`ARP\` · \`SEQ\` · \`PLAY\` · \`REC\`
+### Right Panel
+- **KNOB 1–4**: Tune, Decay, Color (FM index), Drive (with Motion Recording when \`REC\` is enabled)
+- **Row 1**: \`FX\` · \`SEL\` · \`ENV\` · \`LFO\` · \`EDIT\` · \`GLO\`
+- **Row 2**: \`HOME\` · \`SAVE\` · \`ARP\` · \`SEQ\` · \`PLAY\` · \`REC\`
 
-### 27-toets klavier (F3–G5: 16 wit + 11 zwart)
-- **16 witte toetsen (F3–G5)**: Steps 01–16 aan/uit voor de geselecteerde track
-- **Zwarte toetsen 1–6 (F#3–F#4)**: Track selecteren & direct triggeren (\`BD\`, \`SD\`, \`LT\`, \`HC\`, \`CH\`, \`OH\`). In **Performance Mode** (\`ARP\` nogmaals indrukken) activeert het vasthouden direct de live step fill voor dat instrument, waarbij **KNOB 1** de snelheid (\`×0.5\`–\`×4\` / \`1/8\`–\`1/64\`) en **KNOB 4** de velocity (\`40–120%\`) live bijregelt
-- **G#4 (hold)**: Fill-in pattern afspelen
-- **A#4**: Active track Mute toggle
-- **C#5**: Volgende Variatie (A–H)
-- **D#5**: Actieve track aanslaan (Hit)
-- **F#5**: Huidige track wissen (Clear)
+### 27-Key Keyboard (F3–G5: 16 white + 11 black)
+- **16 white keys (F3–G5)**: Toggle steps 01–16 for the selected track
+- **Black keys 1–6 (F#3–F#4)**: Select & trigger track (\`BD\`, \`SD\`, \`LT\`, \`HC\`, \`CH\`, \`OH\`). In **Performance Mode** (press \`ARP\` again), holding a key activates live step fill for that instrument while **KNOB 1** adjusts speed (\`×0.5\`–\`×4\` / \`1/8\`–\`1/64\`) and **KNOB 4** adjusts velocity (\`40–120%\`) in real time
+- **G#4 (hold)**: Play fill-in pattern
+- **A#4**: Mute toggle for active track
+- **C#5**: Next variation (A–H)
+- **D#5**: Context action / Hit active track
+- **F#5**: Clear active track
 
-*Alle fabriekskits starten standaard **zonder effecten** (\`drive\`, \`reverb\`, \`delay\` en \`filter\` staan op 0).*
+*All factory kits start **dry by default** (\`drive\`, \`reverb\`, \`delay\`, and \`filter\` set to 0).*
 `;
 
   return [
-    { path: 'tr6s_config.h', language: 'c', description: 'Hardware-, audio-, MIDI- en knopconfiguratie', content: configH },
-    { path: 'tr6s_presets.h', language: 'c', description: 'Jouw live browser-kit en 8 variaties als C-arrays', content: buildPresetsHeader(activePreset) },
-    { path: 'tr6s_fm_engine.h', language: 'c', description: 'Struct- en API-definities voor de FM-drumengine', content: engineH },
+    { path: 'tr6s_config.h', language: 'c', description: 'Hardware, audio, MIDI, and control configuration', content: configH },
+    { path: 'tr6s_presets.h', language: 'c', description: 'Your active browser kit and 8 variations as C arrays', content: buildPresetsHeader(activePreset) },
+    { path: 'tr6s_fm_engine.h', language: 'c', description: 'Struct and API definitions for the drum engine', content: engineH },
     { path: 'tr6s_fm_engine.c', language: 'c', description: 'TR-606, TR-808, TR-909 & FM-6S drum DSP, 2x SVF hats, choke & master FX', content: engineC },
-    { path: 'tr6s_sequencer.h', language: 'c', description: 'Sequencer struct-definities (TR-REC, motion, sub-steps)', content: seqH },
-    { path: 'tr6s_sequencer.c', language: 'c', description: 'Sample-accurate TR-6S klok, swing & probability', content: seqC },
-    { path: 'tr6s_ui.c', language: 'c', description: '240×240 TFT display & 27-toets mapping', content: uiC },
-    { path: 'app_main.c', language: 'c', description: 'Integratie met m-vave/fm1_open callbacks', content: appMainC },
-    { path: 'Makefile', language: 'make', description: 'Buildscript voor JieLi pi32v2-elf-gcc toolchain', content: makefile },
-    { path: 'README.md', language: 'markdown', description: 'Handleiding voor compileren en flashen (NL)', content: readme },
+    { path: 'tr6s_sequencer.h', language: 'c', description: 'Sequencer struct definitions (TR-REC, motion, sub-steps)', content: seqH },
+    { path: 'tr6s_sequencer.c', language: 'c', description: 'Sample-accurate TR-6S clock, swing & probability', content: seqC },
+    { path: 'tr6s_ui.c', language: 'c', description: '240×240 TFT display & 27-key mapping', content: uiC },
+    { path: 'app_main.c', language: 'c', description: 'm-vave/fm1_open callback integration', content: appMainC },
+    { path: 'Makefile', language: 'make', description: 'Build script for JieLi pi32v2-elf-gcc toolchain', content: makefile },
+    { path: 'install_firmware.sh', language: 'shell', description: 'Automated firmware builder (macOS / Linux / WSL)', content: installSh },
+    { path: 'install_firmware.bat', language: 'batch', description: 'Automated firmware builder (Windows)', content: installBat },
+    { path: 'README.md', language: 'markdown', description: 'Build and flash instructions (EN)', content: readme },
   ];
 }
